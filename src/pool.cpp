@@ -8,6 +8,7 @@
 #include "marv/details/chunk.h"
 #include "marv/details/freelist.h"
 #include "marv/details/log.h"
+#include "marv/details/tracking.h"
 
 #include <cstring>
 #include <mutex>
@@ -39,6 +40,11 @@ namespace marv
 	Pool::Pool(const PoolConfig& config)
 		: m_config(config)
 	{
+#if MARV_TRACK_LEVEL >= 2
+		// Tracking compiled in for this library build: record every allocation.
+		m_tracker = std::make_unique<details::Tracker>();
+#endif
+
 		// Validate. On any failure the Pool stays valid()==false with no
 		// buckets, so every request takes the passthrough path — a correct (if
 		// unaccelerated) malloc/free wrapper rather than a hard error.
@@ -103,6 +109,8 @@ namespace marv
 
 		const size_t leakedOversize = m_oversizeBytes.load(std::memory_order_relaxed);
 		leakedBytes += leakedOversize;
+		if (m_tracker)
+			m_tracker->reportLeaks(); // names each leak's allocation site (Tier 2+)
 		if (liveAllocs != 0)
 		{
 			details::logf(LogLevel::Error,
@@ -185,7 +193,7 @@ namespace marv
 		return chunk->payload;
 	}
 
-	void* Pool::allocate(size_t size, size_t align)
+	void* Pool::allocate(size_t size, size_t align, SourceLocation loc)
 	{
 		if (size == 0)
 			return nullptr;
@@ -194,7 +202,12 @@ namespace marv
 		// largest class, takes the passthrough path.
 		Bucket* bucket = (align <= m_config.align) ? findBucket(size) : nullptr;
 		if (bucket == nullptr)
-			return allocatePassthrough(size, align);
+		{
+			void* ptr = allocatePassthrough(size, align);
+			if (ptr != nullptr && m_tracker)
+				m_tracker->onAllocate(ptr, size, size, loc);
+			return ptr;
+		}
 
 		Chunk* chunk = bucket->freeChunks.pop();
 		if (chunk == nullptr)
@@ -212,6 +225,8 @@ namespace marv
 		bucket->liveChunks.fetch_add(1, std::memory_order_relaxed);
 		m_activeBytes.fetch_add(bucket->allocSize, std::memory_order_relaxed);
 		m_liveAllocations.fetch_add(1, std::memory_order_relaxed);
+		if (m_tracker)
+			m_tracker->onAllocate(chunk->payload, size, bucket->allocSize, loc);
 		return chunk->payload;
 	}
 
@@ -222,6 +237,12 @@ namespace marv
 
 		Chunk* chunk = details::chunkFromData(static_cast<uint8_t*>(ptr));
 		Bucket* bucket = static_cast<Bucket*>(chunk->owner);
+
+		// Tier 2+: verify this was a live allocation. A double or foreign free
+		// is logged and dropped here rather than corrupting a free list.
+		if (m_tracker && !m_tracker->onDeallocate(ptr))
+			return;
+
 		m_liveAllocations.fetch_sub(1, std::memory_order_relaxed);
 
 		if (bucket == nullptr)
@@ -241,10 +262,10 @@ namespace marv
 		bucket->freeChunks.push(chunk);
 	}
 
-	void* Pool::reallocate(void* ptr, size_t newSize)
+	void* Pool::reallocate(void* ptr, size_t newSize, SourceLocation loc)
 	{
 		if (ptr == nullptr)
-			return allocate(newSize);
+			return allocate(newSize, m_config.align, loc);
 		if (newSize == 0)
 		{
 			deallocate(ptr);
@@ -252,11 +273,20 @@ namespace marv
 		}
 
 		Chunk* chunk = details::chunkFromData(static_cast<uint8_t*>(ptr));
-		const size_t oldSize = chunk->bytes;
+		const size_t oldSize = chunk->bytes; // chunk capacity
 		if (newSize <= oldSize)
-			return ptr; // the existing chunk already holds newSize
+		{
+			// The existing chunk already holds newSize. Re-record so the tracked
+			// size (and Tier-3 guard region) reflect the larger logical size.
+			if (m_tracker)
+			{
+				m_tracker->onDeallocate(ptr);
+				m_tracker->onAllocate(ptr, newSize, oldSize, loc);
+			}
+			return ptr;
+		}
 
-		void* fresh = allocate(newSize);
+		void* fresh = allocate(newSize, m_config.align, loc);
 		if (fresh == nullptr)
 			return nullptr; // original left intact
 		std::memcpy(fresh, ptr, oldSize);

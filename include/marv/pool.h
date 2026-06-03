@@ -6,6 +6,7 @@
 #pragma once
 
 #include "marv/align.h"
+#include "marv/source_location.h"
 #include <atomic>
 #include <cstddef>
 #include <memory>
@@ -16,6 +17,7 @@ namespace marv
 	namespace details
 	{
 		struct Chunk;
+		class Tracker;
 	}
 
 	// Tuning for a Pool. All three sizes must be powers of two; align must also
@@ -78,9 +80,14 @@ namespace marv
 		inline const PoolConfig& config() const { return m_config; }
 
 		// Allocate size bytes aligned to align (a power of two). Returns null on
-		// a zero size or on allocation failure.
-		void* allocate(size_t size, size_t align);
-		inline void* allocate(size_t size) { return allocate(size, m_config.align); }
+		// a zero size or on allocation failure. The defaulted SourceLocation is
+		// evaluated at the caller and recorded by the tracking tiers (>= 2) so a
+		// leak can be traced to this call site.
+		void* allocate(size_t size, size_t align, SourceLocation loc = SourceLocation::current());
+		inline void* allocate(size_t size, SourceLocation loc = SourceLocation::current())
+		{
+			return allocate(size, m_config.align, loc);
+		}
 
 		// Free a pointer previously returned by this Pool. Bucketed chunks go
 		// back on their free list for reuse; passthrough chunks are released.
@@ -88,13 +95,13 @@ namespace marv
 
 		// Grow/shrink an allocation, preserving contents. Returns null and frees
 		// nothing on failure (the original pointer stays valid).
-		void* reallocate(void* ptr, size_t newSize);
+		void* reallocate(void* ptr, size_t newSize, SourceLocation loc = SourceLocation::current());
 
 		// Typed array allocation (uninitialised), aligned to alignof(T).
 		template <typename T>
-		inline T* allocate(size_t count)
+		inline T* allocate(size_t count, SourceLocation loc = SourceLocation::current())
 		{
-			return static_cast<T*>(allocate(sizeof(T) * count, alignof(T)));
+			return static_cast<T*>(allocate(sizeof(T) * count, alignof(T), loc));
 		}
 
 		// Live statistics (Tier 1, always on, cheap atomics).
@@ -129,6 +136,10 @@ namespace marv
 		std::atomic<size_t> m_peakReservedBytes{0};
 		std::atomic<size_t> m_oversizeBytes{0};
 		std::atomic<size_t> m_liveAllocations{0};
+
+		// Always present (stable layout); created only when the library is built
+		// at MARV_TRACK_LEVEL >= 2, null otherwise. See details/tracking.h.
+		std::unique_ptr<details::Tracker> m_tracker;
 	};
 
 	// --- Process-global default Pool + free-function facade -------------------

@@ -32,6 +32,7 @@ option(MARV_BUILD_EXAMPLES "Build example programs" ${NOT_SUBPROJECT})
 option(MARV_BUILD_DOCS "Build API documentation (requires doxygen)" OFF)
 option(MARV_INSTALL "Generate install/export rules for marv" ${NOT_SUBPROJECT})
 set(MARV_SANITIZE "OFF" CACHE STRING "Sanitizers: OFF, ON (=address,undefined), or an explicit -fsanitize list (Clang/GCC only)")
+set(MARV_TRACK_LEVEL "" CACHE STRING "Tracking tier override: 1, 2, or 3 (empty = auto: 2 in Debug, 1 otherwise)")
 
 # Load Catch2
 if(MARV_BUILD_TESTING OR MARV_BUILD_BENCHMARK)
@@ -50,14 +51,17 @@ add_library(${PROJECT_NAME} STATIC
 	include/marv/config.h
 	include/marv/marv.h
 	include/marv/pool.h
+	include/marv/source_location.h
 	include/marv/details/bits.h
 	include/marv/details/chunk.h
 	include/marv/details/freelist.h
 	include/marv/details/log.h
+	include/marv/details/tracking.h
 
 	# Source
 	src/log.cpp
 	src/pool.cpp
+	src/tracking.cpp
 	src/marv.cpp
 )
 
@@ -97,6 +101,13 @@ if(NOT MARV_SANITIZE STREQUAL "OFF" AND NOT MSVC)
 	target_link_options(${PROJECT_NAME} PUBLIC -fsanitize=${MARV_SANITIZE_LIST})
 endif()
 
+# Tracking tier override. Empty = let config.h decide (2 in Debug, 1 otherwise).
+# PUBLIC so tests/benchmarks compile against the same tier as the library —
+# the tier must agree across the whole build to keep behaviour consistent.
+if(NOT MARV_TRACK_LEVEL STREQUAL "")
+	target_compile_definitions(${PROJECT_NAME} PUBLIC MARV_TRACK_LEVEL=${MARV_TRACK_LEVEL})
+endif()
+
 # Testing Target
 if(MARV_BUILD_TESTING)
 	enable_testing()
@@ -107,6 +118,7 @@ if(MARV_BUILD_TESTING)
 		test/arena.cpp
 		test/pool.cpp
 		test/allocator.cpp
+		test/tracking.cpp
 	)
 	target_link_libraries(test-${PROJECT_NAME} ${PROJECT_NAME} Catch2::Catch2WithMain)
 	marv_set_warnings(test-${PROJECT_NAME})
