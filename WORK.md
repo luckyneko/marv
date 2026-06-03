@@ -1,110 +1,74 @@
 # marv — work backlog
 
 Rolling notebook for cross-session work. [CLAUDE.md](CLAUDE.md) is the
-authoritative architecture reference; this file tracks the milestone plan and
-follow-on tasks. Completed items drop to `git log` as they ship.
+authoritative architecture reference; this file tracks what's next. Completed
+work lives in `git log` (see the M0–M7 commits for the v1 build-out).
 
 ---
 
 ## Context
 
-`marv` is a C++17 memory-management library. Its purpose: **reuse allocations to
-improve performance**, with **tracking / verification tooling to detect and
-locate leaks**. It does *not* override `new`/`delete` (opt-in only for advanced
-users). It follows the conventions of the sibling repos [`../multi`](../multi)
-(static, vendored, `pub::`/`details::` split, free-function facade → owner
-object) and [`../thorax`](../thorax) (no exceptions, ABI discipline,
-`version.h.in`, Catch2, Doxygen, Allman/tabs/`-Werror`).
+`marv` is a C++17 memory-management library: **reuse allocations for
+performance**, with **tracking / verification tooling to detect and locate
+leaks**. It does *not* override `new`/`delete` (opt-in only, deferred). It
+follows the conventions of the sibling repos [`../multi`](../multi) and
+[`../thorax`](../thorax).
 
-Foundational decisions (locked 2026-06-02):
+Foundational decisions (locked 2026-06-02): standalone (zero thorax dependency);
+**static library**, **object-based** primary API (cross-DSO sharing is a future
+thorax plugin's job, not marv's linkage — the global facade is single-DSO-only);
+no exceptions on the hot path; tiered, compile-time-gated tracking.
 
-- **Standalone only** — zero thorax dependency. A thorax memory-service plugin
-  is a *later, separate* repo.
-- **Static library**, **object-based** primary API. Cross-DSO sharing is the
-  future plugin's job (it links marv once, owns one instance, shares the pointer
-  via a thorax service) — *not* marv's linkage. So the core must never rely on a
-  hidden process-global to be shared; the global facade is single-DSO-only.
-- **v1 scope:** bucketed recycling `Pool`; linear `Arena`; refcounted
-  `Buffer`/`Block`; `std::allocator` adapter + container aliases.
-- **Tiered, compile-time-gated tracking:** Tier 1 always-on cheap; Tier 2
-  (debug) call-site capture; Tier 3 (opt-in) guard bytes / traces.
-- **Errors:** `nullptr`/asserts on the hot path, no exceptions; simple
-  `valid()`/`bool` for config validation (no `Result` dependency).
+## Shipped (v1, M0–M7)
 
----
+`Block`/`Buffer` (refcounted, sliceable) · `Chunk` primitive + tagged lock-free
+`FreeList` · linear `Arena` (mark/rewind) · bucketed recycling `Pool`
+(size-class buckets, page carving, oversize passthrough, Tier-1 stats, report,
+flush, leak detection) · `std::allocator` adapter + container aliases +
+`defaultPool`/`alloc`/`dealloc`/`realloc` facade · tracking tiers (2: call-site
+capture + double-free blocking; 3: guard-byte overflow detection) · benchmarks
++ self-validating examples. Green under ASan/UBSan and TSan at every tier.
 
-## Milestones
-
-### M0 — Project scaffold &nbsp; ⏳ in progress
-
-CMakeLists + cmake helpers (`addcatch2`, `marv_warnings`, `marv-config.cmake.in`),
-`version.h.in`, `config.h`, `.gitignore`, README, Doxyfile, WORK.md, CLAUDE.md.
-Static lib `marv` + `marv::marv` alias; `MARV_BUILD_TESTING/BENCHMARK/EXAMPLES`,
-`MARV_INSTALL`, `MARV_SANITIZE`. Catch2 harness with a passing version smoke
-test. **Done when:** `cmake -B build && cmake --build build && ctest` is green.
-
-### M1 — Foundations
-
-`align.h` (`alignUp`, `isAligned`, `sizeForAlloc`), `details/bits.h` (popcount,
-bit-width, is-pow2 — C++17, no `<bit>`), `marv::Block` (refcounted `ptr+size+
-deleter`, `BlockPtr`), `marv::Buffer` (offset/size view, `subBuffer`,
-`operator[]`, `operator bool`). Tests: alignment maths, refcount lifetime,
-sub-buffer bounds.
-
-### M2 — Allocation primitive
-
-`details/chunk.h` (header-prefixed allocation: `{root,data,size,user}` +
-`valid()`; `initChunk`/`allocChunk`/`deallocChunk`), `details/freelist.h`
-(lock-free Treiber stack of `Chunk*`). Tests: chunk header integrity,
-alignment, foreign-pointer rejection, concurrent push/pop.
-
-### M3 — Arena (linear allocator)
-
-`marv::Arena` over a `Buffer`: `allocate<T>(n)`, `allocAndConstruct`,
-`destruct`, `mark()`/`rewind(mark)`, alignment, `canAlloc`/`remaining`. Tests:
-bump + rewind, alignment honoured, exhaustion returns null.
-
-### M4 — Pool (bucketed recycling allocator) — the centerpiece
-
-`marv::Pool` / `PoolConfig` / `PoolReport`: power-of-two size-class buckets,
-page-backed sub-chunks served from the Treiber free list, per-bucket mutex only
-for page expansion, oversize pass-through. `allocate(size, align)` /
-`deallocate(void*)` / `reallocate(...)`. Tier-1 atomic stats (live / allocated /
-peak), `report()`, `flush()` (release empty pages), leak warning on destroy.
-Thread-safe. Tests: round-trips across size classes; **recycling proof** (freed
-chunk reused, allocated-bytes stable under churn); oversize path; concurrency
-stress; report numbers reconcile; deliberate-leak warning fires.
-
-### M5 — std::allocator adapter + facade
-
-`marv::Allocator<T>` (stateful, holds a `Pool*`), `marv::Vector`/`List`/… aliases.
-`marv::defaultPool()` settable process-global + `marv::alloc/dealloc/realloc`
-free functions (documented single-DSO-only). Tests: `Vector<T>` routes through a
-given `Pool` and through the global; allocator equality/rebind.
-
-### M6 — Debug tiers 2 & 3
-
-Tier 2 (debug default): per-allocation registry keyed by pointer capturing
-source location (`__builtin_FILE/LINE/FUNCTION` defaults) + optional tag;
-`report()` lists outstanding allocations with origin. Tier 3 (opt-in): guard /
-canary bytes → double-free + overflow detection; optional stack capture. All
-gated by `MARV_TRACK_LEVEL`. Tests: debug build attributes a leak to its source
-line; Tier-3 build catches a deliberate overflow / double-free.
-
-### M7 — Benchmarks, examples, docs polish
-
-`bench-marv` vs malloc / `std::allocator` (alloc/free churn, mixed sizes,
-multithreaded). `examples/` worked programs. Doc-comment polish on public
-headers. Update CLAUDE.md to reflect shipped state.
+The opt-in global `new`/`delete` override shipped in M8 (`marv::global_new` /
+`src/global_new.cpp`): a separate linkable TU routing all allocations through
+`defaultPool()`. The "tell a marv pointer from a foreign one" problem that
+blocked it dissolved — in the override's closed world every `delete` sees a
+pointer we produced (header present). The Pool's bookkeeping is now malloc-
+backed (`details/raw_allocator.h`) so it never re-enters `operator new`, and the
+default Pool is immortal for shutdown safety. The override is exported for
+`find_package` too (`marv::global_new`, via `EXPORT_NAME` + `OBJECTS DESTINATION`
+on the OBJECT library), proven end-to-end by the `install.*` consumer smoke test
+([test/consumer](test/consumer)).
 
 ---
 
 ## Deferred / parked
 
-- **`new`/`delete` override** — the advanced opt-in. Slots in as a separate
-  header over the facade once a consumer needs it; out of v1 core.
-- **Treiber-stack ABA** — start simple; if concurrency stress exposes ABA, add
-  tagged pointers or a per-bucket epoch.
-- **`reallocate` growth policy** — in-place-grow vs copy; finalised in M4.
-- **CI matrix + docs site** — GitHub Actions (macOS/Linux/Windows, sanitizers)
-  and Pages publish, mirroring the siblings. Add once the surface settles.
+- **`new_handler` retry loop** — the override throws `std::bad_alloc` directly
+  instead of looping through `std::get_new_handler()`. Add if a consumer relies
+  on `set_new_handler`.
+- **thorax memory-service plugin** — a *separate repo* that links marv once,
+  owns one `Pool`, and shares it across DSOs via a thorax service (the reason
+  marv stays object-based). Out of scope here.
+- **Pool tuning** — `PoolConfig` defaults (pageSize/maxBlockSize), per-page
+  liveness tracking so `flush()` can reclaim partially-used buckets, and a
+  thread-local/sharded front cache to cut free-list contention. Measure first
+  (`bench-marv`); the single-size hot path is already ~malloc-tied, the wins
+  are in batched/mixed/fragmenting workloads.
+- **FreeList ABA hardening** — the tagged 16-byte head is correct on x86-64 /
+  AArch64; on platforms without a lock-free 16-byte CAS it falls back to a
+  library lock. Revisit if a target needs lock-free there.
+- **reallocate growth policy** — currently copy-on-grow; an in-place grow into a
+  larger same-page region is possible but not worth it until measured.
+- **Docs content** — **PAUSED (by request, 2026-06-03)** — pick up later. The
+  docs *site* already ships ([.github/workflows/docs.yml](.github/workflows/docs.yml):
+  Doxygen → GitHub Pages on push to `master`). **One-time setup still needed:**
+  enable Pages (Settings → Pages → Source = "GitHub Actions") so the deploy step
+  can publish to <https://luckyneko.github.io/marv/>. What remains is *content*:
+  the public headers use plain `//` comments — convert to `///` / `/** @brief …
+  */` incrementally so the reference carries prose, and consider `\defgroup`ing
+  the API (allocators / views / tracking).
+
+CI matrix shipped: [.github/workflows/ci.yml](.github/workflows/ci.yml) — Linux
+gcc-13/14 + clang-17/18 x Debug/Release, ASan/UBSan, TSan, Tier-3, macOS,
+Windows 2022/2025, and Android/iOS build-only.

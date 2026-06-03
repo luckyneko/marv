@@ -26,9 +26,12 @@ It is distributed as a **single static library**, designed to be vendored
 (`add_subdirectory`) or consumed via `find_package(marv)`. Tests, benchmarks,
 and examples only build when marv is the top-level CMake project.
 
-> **Status:** in development. The architecture below is the target the
-> milestones in [WORK.md](WORK.md) build toward; the contracts described here
-> are the intended shape as each piece lands.
+> **Status:** v1 implemented (milestones M0–M8, see `git log`). Shipped:
+> `Block`/`Buffer`, the `Chunk` primitive + lock-free `FreeList`, the linear
+> `Arena`, the bucketed recycling `Pool`, the `std::allocator` adapter +
+> container aliases + free-function facade, the tiered tracking/verification,
+> benchmarks + examples, and the opt-in global `new`/`delete` override.
+> Validated under ASan/UBSan and TSan.
 
 ## Scope & inclusion criteria
 

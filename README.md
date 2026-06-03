@@ -1,4 +1,4 @@
-# marv [![CI](https://github.com/luckyneko/marv/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/luckyneko/marv/actions/workflows/ci.yml)
+# marv [![CI](https://github.com/luckyneko/marv/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/luckyneko/marv/actions/workflows/ci.yml)&nbsp; [![Docs](https://github.com/luckyneko/marv/actions/workflows/docs.yml/badge.svg?branch=master)](https://luckyneko.github.io/marv/)
 
 A C++ Memory Allocation, Recycling and Verification library.
 
