@@ -83,6 +83,17 @@ target_include_directories(${PROJECT_NAME} PUBLIC
 target_link_libraries(${PROJECT_NAME} PUBLIC Threads::Threads)
 target_compile_features(${PROJECT_NAME} PUBLIC cxx_std_17)
 
+# The lock-free FreeList uses a 16-byte std::atomic (the tagged head). On some
+# platforms — notably GCC/Clang on Linux without inline cmpxchg16b — that lowers
+# to libatomic calls (__atomic_*_16) rather than inline instructions, so the
+# library and anything using FreeList must link libatomic. It's inlined on
+# macOS/AArch64 and MSVC, where this library simply isn't found (and isn't
+# needed). PUBLIC so tests and downstream consumers inherit the dependency.
+find_library(MARV_LIBATOMIC NAMES atomic libatomic.so.1)
+if(MARV_LIBATOMIC)
+	target_link_libraries(${PROJECT_NAME} PUBLIC ${MARV_LIBATOMIC})
+endif()
+
 # Namespaced alias so consumers can always write marv::marv regardless of
 # whether they got the target via add_subdirectory or find_package.
 add_library(marv::marv ALIAS ${PROJECT_NAME})
@@ -153,36 +164,41 @@ if(MARV_BUILD_TESTING)
 	# proving the export (including the OBJECT-library override) works end-to-end.
 	if(MARV_INSTALL AND NOT CMAKE_CROSSCOMPILING)
 		set(_marv_install_prefix "${CMAKE_BINARY_DIR}/test_install_prefix")
-		if(CMAKE_BUILD_TYPE)
-			set(_marv_install_config "${CMAKE_BUILD_TYPE}")
-		else()
-			set(_marv_install_config "Release")
-		endif()
+		set(_marv_consumer_build "${CMAKE_BINARY_DIR}/test_consumer_build")
+		# $<CONFIG> resolves to the config ctest runs (the -C value on multi-
+		# config generators, the build type otherwise), so this works for both
+		# single-config (Make/Ninja) and multi-config (Visual Studio/Xcode).
+		get_property(_marv_multi_config GLOBAL PROPERTY GENERATOR_IS_MULTI_CONFIG)
 
 		add_test(NAME install.install
 			COMMAND ${CMAKE_COMMAND} --install "${CMAKE_BINARY_DIR}"
-			        --prefix "${_marv_install_prefix}" --config ${_marv_install_config})
+			        --prefix "${_marv_install_prefix}" --config $<CONFIG>)
 		set_tests_properties(install.install PROPERTIES FIXTURES_SETUP marv_installed)
 
+		# Multi-config generators drop the consumer exe into a per-config subdir;
+		# single-config ones put it directly in the build dir.
+		if(_marv_multi_config)
+			set(_marv_consumer_exe "${_marv_consumer_build}/$<CONFIG>/consumer${CMAKE_EXECUTABLE_SUFFIX}")
+		else()
+			set(_marv_consumer_exe "${_marv_consumer_build}/consumer${CMAKE_EXECUTABLE_SUFFIX}")
+		endif()
+
+		# -DCMAKE_BUILD_TYPE=$<CONFIG> matters for single-config consumers and is
+		# harmlessly ignored by multi-config ones.
 		add_test(NAME install.consumer_configure
 			COMMAND ${CMAKE_COMMAND}
 			        -S "${CMAKE_CURRENT_SOURCE_DIR}/test/consumer"
-			        -B "${CMAKE_BINARY_DIR}/test_consumer_build"
+			        -B "${_marv_consumer_build}"
 			        "-DCMAKE_PREFIX_PATH=${_marv_install_prefix}"
-			        -DCMAKE_BUILD_TYPE=${_marv_install_config})
+			        -DCMAKE_BUILD_TYPE=$<CONFIG>)
 		set_tests_properties(install.consumer_configure PROPERTIES
 			FIXTURES_REQUIRED marv_installed FIXTURES_SETUP marv_consumer_configured)
 
 		add_test(NAME install.consumer_build
-			COMMAND ${CMAKE_COMMAND} --build "${CMAKE_BINARY_DIR}/test_consumer_build"
-			        --config ${_marv_install_config})
+			COMMAND ${CMAKE_COMMAND} --build "${_marv_consumer_build}" --config $<CONFIG>)
 		set_tests_properties(install.consumer_build PROPERTIES
 			FIXTURES_REQUIRED marv_consumer_configured FIXTURES_SETUP marv_consumer_built)
 
-		set(_marv_consumer_exe "${CMAKE_BINARY_DIR}/test_consumer_build/consumer")
-		if(WIN32)
-			set(_marv_consumer_exe "${CMAKE_BINARY_DIR}/test_consumer_build/${_marv_install_config}/consumer.exe")
-		endif()
 		add_test(NAME install.consumer_run COMMAND "${_marv_consumer_exe}")
 		set_tests_properties(install.consumer_run PROPERTIES FIXTURES_REQUIRED marv_consumer_built)
 	endif()

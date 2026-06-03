@@ -1,4 +1,4 @@
-# marv
+# marv [![CI](https://github.com/luckyneko/marv/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/luckyneko/marv/actions/workflows/ci.yml)
 
 A C++ Memory Allocation, Recycling and Verification library.
 
@@ -10,8 +10,10 @@ detect, locate, and help prevent memory leaks. It does *not* hijack global
 
 ## Status
 
-Early development. The public surface and milestones are tracked in
-[WORK.md](WORK.md); the architecture and conventions live in
+v1 implemented: the `Pool`, `Arena`, `Buffer`/`Block`, the `std::allocator`
+adapter + facade, and the tiered tracking are all in place, with benchmarks and
+examples, validated under ASan/UBSan and TSan. The backlog and remaining ideas
+are in [WORK.md](WORK.md); the architecture and conventions live in
 [CLAUDE.md](CLAUDE.md).
 
 ## What's in the box (target v1)
@@ -27,6 +29,8 @@ Early development. The public surface and milestones are tracked in
 - **Tiered tracking** — cheap always-on counters; debug-build call-site capture
   that points leaks back to source; opt-in guard bytes for double-free /
   overflow detection.
+- **Opt-in global `new`/`delete` override** — link `marv::global_new` to route
+  the whole process's allocations through a marv `Pool`. Off by default.
 
 ## Design notes
 

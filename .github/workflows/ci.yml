@@ -1,0 +1,187 @@
+name: CI
+
+on:
+  push:
+    branches: [master, develop]
+  pull_request:
+    branches: [master, develop]
+
+jobs:
+  linux:
+    name: linux ${{ matrix.compiler.name }} ${{ matrix.build_type }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        compiler:
+          - { name: gcc-13,   cc: gcc-13,   cxx: g++-13,     pkgs: g++-13 }
+          - { name: gcc-14,   cc: gcc-14,   cxx: g++-14,     pkgs: g++-14 }
+          - { name: clang-17, cc: clang-17, cxx: clang++-17, pkgs: clang-17 }
+          - { name: clang-18, cc: clang-18, cxx: clang++-18, pkgs: clang-18 }
+        build_type: [Debug, Release]
+    env:
+      CC: ${{ matrix.compiler.cc }}
+      CXX: ${{ matrix.compiler.cxx }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install compiler
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ${{ matrix.compiler.pkgs }}
+      - name: Configure
+        run: cmake -B build -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
+      - name: Build
+        run: cmake --build build -j
+      # ctest also drives the install.* smoke (MARV_INSTALL defaults on) and the
+      # standalone global-new override exe, so the export graph is covered here.
+      - name: Test
+        run: ctest --test-dir build -j2 --output-on-failure
+
+  linux-asan:
+    name: linux clang-18 asan+ubsan (tier 2)
+    runs-on: ubuntu-latest
+    env:
+      CC: clang-18
+      CXX: clang++-18
+      # halt_on_error: surface the first violation instead of running on against
+      # corrupted state. print_stacktrace: UBSan reports include the call site.
+      ASAN_OPTIONS: halt_on_error=1
+      UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install compiler
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang-18
+      # Debug build => MARV_TRACK_LEVEL defaults to 2, so this also exercises
+      # the per-allocation tracking / double-free path under ASan.
+      - name: Configure
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Debug -DMARV_SANITIZE=ON -DMARV_INSTALL=OFF -DMARV_BUILD_BENCHMARK=OFF
+      - name: Build
+        run: cmake --build build -j
+      - name: Test
+        run: ctest --test-dir build -j2 --output-on-failure
+
+  linux-tsan:
+    name: linux clang-18 tsan
+    runs-on: ubuntu-latest
+    env:
+      CC: clang-18
+      CXX: clang++-18
+      # halt_on_error: stop at the first race. second_deadlock_stack: capture
+      # both stacks of a lock-order inversion. This job is what guards the
+      # lock-free FreeList / Pool concurrency.
+      TSAN_OPTIONS: halt_on_error=1:second_deadlock_stack=1
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install compiler
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang-18
+      - name: Configure
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Debug -DMARV_SANITIZE=thread -DMARV_INSTALL=OFF -DMARV_BUILD_BENCHMARK=OFF
+      - name: Build
+        run: cmake --build build -j
+      - name: Test
+        run: ctest --test-dir build -j2 --output-on-failure
+
+  linux-tier3:
+    name: linux clang-18 tier 3 (guard bytes)
+    runs-on: ubuntu-latest
+    env:
+      CC: clang-18
+      CXX: clang++-18
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install compiler
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang-18
+      # Tier 3 turns on the guard-byte overflow/double-free checks; this is the
+      # only job that compiles and exercises that path.
+      - name: Configure
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Debug -DMARV_TRACK_LEVEL=3 -DMARV_INSTALL=OFF -DMARV_BUILD_BENCHMARK=OFF
+      - name: Build
+        run: cmake --build build -j
+      - name: Test
+        run: ctest --test-dir build -j2 --output-on-failure
+
+  macos:
+    name: ${{ matrix.os }} ${{ matrix.build_type }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15]
+        build_type: [Debug, Release]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -B build -DCMAKE_BUILD_TYPE=${{ matrix.build_type }}
+      - name: Build
+        run: cmake --build build -j
+      - name: Test
+        run: ctest --test-dir build -j2 --output-on-failure
+
+  windows:
+    name: ${{ matrix.os }} ${{ matrix.build_type }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, windows-2025]
+        build_type: [Debug, Release]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: cmake -B build
+      - name: Build
+        run: cmake --build build --config ${{ matrix.build_type }} -j
+      - name: Test
+        run: ctest --test-dir build -j2 --output-on-failure -C ${{ matrix.build_type }}
+
+  android:
+    # Build-only cross-compile: catches header/toolchain breakage against the
+    # NDK's libc++. Runtime tests would need an emulator (see WORK.md).
+    name: android ${{ matrix.abi }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        abi: [arm64-v8a]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: >
+          cmake -B build
+          -DCMAKE_TOOLCHAIN_FILE=${ANDROID_NDK_LATEST_HOME}/build/cmake/android.toolchain.cmake
+          -DANDROID_ABI=${{ matrix.abi }}
+          -DANDROID_PLATFORM=android-21
+          -DCMAKE_BUILD_TYPE=Release
+          -DMARV_BUILD_TESTING=OFF
+          -DMARV_BUILD_BENCHMARK=OFF
+          -DMARV_BUILD_EXAMPLES=OFF
+          -DMARV_INSTALL=OFF
+      - name: Build
+        run: cmake --build build -j
+
+  ios:
+    # Build-only cross-compile for arm64 device. Same rationale as android.
+    name: ios arm64
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        run: >
+          cmake -B build
+          -DCMAKE_SYSTEM_NAME=iOS
+          -DCMAKE_OSX_ARCHITECTURES=arm64
+          -DCMAKE_OSX_SYSROOT=iphoneos
+          -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0
+          -DCMAKE_BUILD_TYPE=Release
+          -DMARV_BUILD_TESTING=OFF
+          -DMARV_BUILD_BENCHMARK=OFF
+          -DMARV_BUILD_EXAMPLES=OFF
+          -DMARV_INSTALL=OFF
+      - name: Build
+        run: cmake --build build -j
