@@ -118,6 +118,10 @@ add_library(marv_global_new OBJECT src/global_new.cpp)
 target_link_libraries(marv_global_new PUBLIC ${PROJECT_NAME})
 target_compile_features(marv_global_new PUBLIC cxx_std_17)
 marv_set_warnings(marv_global_new)
+# Exported as marv::global_new (not marv::marv_global_new) — the build-tree
+# target stays prefixed to avoid colliding with a parent project's targets,
+# while find_package consumers and the ALIAS below both see marv::global_new.
+set_target_properties(marv_global_new PROPERTIES EXPORT_NAME global_new)
 add_library(marv::global_new ALIAS marv_global_new)
 
 # Testing Target
@@ -143,6 +147,45 @@ if(MARV_BUILD_TESTING)
 	target_link_libraries(test-${PROJECT_NAME}-globalnew PRIVATE marv::global_new)
 	marv_set_warnings(test-${PROJECT_NAME}-globalnew)
 	add_test(NAME globalnew COMMAND test-${PROJECT_NAME}-globalnew)
+
+	# Install smoke-test: install to a temp prefix, then configure/build/run a
+	# minimal consumer that find_package(marv)s and links marv::global_new —
+	# proving the export (including the OBJECT-library override) works end-to-end.
+	if(MARV_INSTALL AND NOT CMAKE_CROSSCOMPILING)
+		set(_marv_install_prefix "${CMAKE_BINARY_DIR}/test_install_prefix")
+		if(CMAKE_BUILD_TYPE)
+			set(_marv_install_config "${CMAKE_BUILD_TYPE}")
+		else()
+			set(_marv_install_config "Release")
+		endif()
+
+		add_test(NAME install.install
+			COMMAND ${CMAKE_COMMAND} --install "${CMAKE_BINARY_DIR}"
+			        --prefix "${_marv_install_prefix}" --config ${_marv_install_config})
+		set_tests_properties(install.install PROPERTIES FIXTURES_SETUP marv_installed)
+
+		add_test(NAME install.consumer_configure
+			COMMAND ${CMAKE_COMMAND}
+			        -S "${CMAKE_CURRENT_SOURCE_DIR}/test/consumer"
+			        -B "${CMAKE_BINARY_DIR}/test_consumer_build"
+			        "-DCMAKE_PREFIX_PATH=${_marv_install_prefix}"
+			        -DCMAKE_BUILD_TYPE=${_marv_install_config})
+		set_tests_properties(install.consumer_configure PROPERTIES
+			FIXTURES_REQUIRED marv_installed FIXTURES_SETUP marv_consumer_configured)
+
+		add_test(NAME install.consumer_build
+			COMMAND ${CMAKE_COMMAND} --build "${CMAKE_BINARY_DIR}/test_consumer_build"
+			        --config ${_marv_install_config})
+		set_tests_properties(install.consumer_build PROPERTIES
+			FIXTURES_REQUIRED marv_consumer_configured FIXTURES_SETUP marv_consumer_built)
+
+		set(_marv_consumer_exe "${CMAKE_BINARY_DIR}/test_consumer_build/consumer")
+		if(WIN32)
+			set(_marv_consumer_exe "${CMAKE_BINARY_DIR}/test_consumer_build/${_marv_install_config}/consumer.exe")
+		endif()
+		add_test(NAME install.consumer_run COMMAND "${_marv_consumer_exe}")
+		set_tests_properties(install.consumer_run PROPERTIES FIXTURES_REQUIRED marv_consumer_built)
+	endif()
 endif()
 
 # Benchmark Target
@@ -185,11 +228,18 @@ endif()
 if(MARV_INSTALL)
 	include(CMakePackageConfigHelpers)
 
-	install(TARGETS ${PROJECT_NAME}
+	# Export both the library and the opt-in override. marv_global_new is an
+	# OBJECT library: OBJECTS DESTINATION installs its object file(s) and the
+	# generated target sets IMPORTED_OBJECTS, so a find_package(marv) consumer
+	# that links marv::global_new gets the override objects pulled straight in
+	# (same as the add_subdirectory case). The shipped objects are toolchain-
+	# coupled — consumers building with a compatible compiler/ABI.
+	install(TARGETS ${PROJECT_NAME} marv_global_new
 		EXPORT marvTargets
 		ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
 		LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
 		RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+		OBJECTS DESTINATION ${CMAKE_INSTALL_LIBDIR}
 	)
 
 	install(DIRECTORY include/
