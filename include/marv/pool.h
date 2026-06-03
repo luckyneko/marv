@@ -6,10 +6,10 @@
 #pragma once
 
 #include "marv/align.h"
+#include "marv/details/raw_allocator.h"
 #include "marv/source_location.h"
 #include <atomic>
 #include <cstddef>
-#include <memory>
 #include <vector>
 
 namespace marv
@@ -129,7 +129,10 @@ namespace marv
 		PoolConfig m_config;
 		bool m_valid = false;
 		size_t m_minBucketIdx = 0;
-		std::vector<std::unique_ptr<Bucket>> m_buckets; // indexed by log2(size class)
+		// Indexed by log2(size class). malloc-backed (RawAllocator + rawNew for
+		// the Bucket objects) so the Pool never calls global operator new — see
+		// details/raw_allocator.h and src/global_new.cpp.
+		std::vector<Bucket*, details::RawAllocator<Bucket*>> m_buckets;
 
 		std::atomic<size_t> m_activeBytes{0};
 		std::atomic<size_t> m_reservedBytes{0};
@@ -137,9 +140,10 @@ namespace marv
 		std::atomic<size_t> m_oversizeBytes{0};
 		std::atomic<size_t> m_liveAllocations{0};
 
-		// Always present (stable layout); created only when the library is built
-		// at MARV_TRACK_LEVEL >= 2, null otherwise. See details/tracking.h.
-		std::unique_ptr<details::Tracker> m_tracker;
+		// Always present (stable layout); created (via rawNew) only when the
+		// library is built at MARV_TRACK_LEVEL >= 2, null otherwise. malloc-
+		// backed for the same reason as m_buckets. See details/tracking.h.
+		details::Tracker* m_tracker = nullptr;
 	};
 
 	// --- Process-global default Pool + free-function facade -------------------

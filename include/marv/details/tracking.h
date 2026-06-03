@@ -6,8 +6,10 @@
 #pragma once
 
 #include "marv/config.h"
+#include "marv/details/raw_allocator.h"
 #include "marv/source_location.h"
 #include <cstddef>
+#include <functional>
 #include <mutex>
 #include <unordered_map>
 
@@ -46,8 +48,13 @@ namespace marv
 				SourceLocation loc;
 			};
 
+			// malloc-backed (RawAllocator) so tracking never re-enters global
+			// operator new when the Pool backs the override (see raw_allocator.h).
+			using Map = std::unordered_map<void*, Record, std::hash<void*>, std::equal_to<void*>,
+			                               RawAllocator<std::pair<void* const, Record>>>;
+
 			mutable std::mutex m_mutex;
-			std::unordered_map<void*, Record> m_live;
+			Map m_live;
 		};
 	} // namespace details
 } // namespace marv

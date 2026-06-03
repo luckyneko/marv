@@ -30,8 +30,10 @@ namespace marv
 
 		mutable std::mutex expandLock;
 		details::FreeList<Chunk> freeChunks;
-		std::vector<Chunk*> pages;  // guarded by expandLock
-		size_t reservedBytes = 0;   // guarded by expandLock
+		// malloc-backed so growth never calls global operator new (see
+		// raw_allocator.h); guarded by expandLock.
+		std::vector<Chunk*, details::RawAllocator<Chunk*>> pages;
+		size_t reservedBytes = 0; // guarded by expandLock
 
 		std::atomic<size_t> liveChunks{0};
 		std::atomic<size_t> totalChunks{0};
@@ -42,7 +44,8 @@ namespace marv
 	{
 #if MARV_TRACK_LEVEL >= 2
 		// Tracking compiled in for this library build: record every allocation.
-		m_tracker = std::make_unique<details::Tracker>();
+		// rawNew (malloc) keeps it off operator new — see raw_allocator.h.
+		m_tracker = details::rawNew<details::Tracker>();
 #endif
 
 		// Validate. On any failure the Pool stays valid()==false with no
@@ -71,15 +74,15 @@ namespace marv
 		// null and are never selected (findBucket clamps up to it).
 		m_minBucketIdx = static_cast<size_t>(details::bits::width(config.align - 1));
 		const size_t numBuckets = static_cast<size_t>(details::bits::width(config.maxBlockSize));
-		m_buckets.resize(numBuckets);
+		m_buckets.resize(numBuckets, nullptr);
 		for (size_t idx = m_minBucketIdx; idx < numBuckets; ++idx)
 		{
-			auto bucket = std::make_unique<Bucket>();
+			Bucket* bucket = details::rawNew<Bucket>();
 			bucket->allocSize = size_t(1) << idx;
 			bucket->chunkSize = bucket->allocSize + config.align;
 			bucket->chunksPerPage = config.pageSize / bucket->chunkSize;
 			bucket->singleChunk = bucket->chunksPerPage < 2;
-			m_buckets[idx] = std::move(bucket);
+			m_buckets[idx] = bucket;
 		}
 		m_valid = true;
 	}
@@ -89,27 +92,31 @@ namespace marv
 		const size_t liveAllocs = m_liveAllocations.load(std::memory_order_relaxed);
 		size_t leakedBytes = 0;
 
-		for (auto& slot : m_buckets)
+		for (Bucket* slot : m_buckets)
 		{
-			if (!slot)
+			if (slot == nullptr)
 				continue;
-			Bucket& bucket = *slot;
-			std::lock_guard<std::mutex> lk(bucket.expandLock);
-			if (bucket.liveChunks.load(std::memory_order_relaxed) != 0)
 			{
-				// Users still hold chunks from these pages. Freeing now would be
-				// a use-after-free, so we deliberately leak the pages instead.
-				leakedBytes += bucket.reservedBytes;
-				continue;
+				std::lock_guard<std::mutex> lk(slot->expandLock);
+				if (slot->liveChunks.load(std::memory_order_relaxed) != 0)
+				{
+					// Users still hold chunks from these pages. Freeing now would
+					// be a use-after-free, so we deliberately leak the page memory.
+					leakedBytes += slot->reservedBytes;
+				}
+				else
+				{
+					for (Chunk* page : slot->pages)
+						details::deallocChunk(page);
+				}
 			}
-			for (Chunk* page : bucket.pages)
-				details::deallocChunk(page);
-			bucket.pages.clear();
+			details::rawDelete(slot); // frees the Bucket bookkeeping itself
 		}
+		m_buckets.clear();
 
 		const size_t leakedOversize = m_oversizeBytes.load(std::memory_order_relaxed);
 		leakedBytes += leakedOversize;
-		if (m_tracker)
+		if (m_tracker != nullptr)
 			m_tracker->reportLeaks(); // names each leak's allocation site (Tier 2+)
 		if (liveAllocs != 0)
 		{
@@ -118,6 +125,8 @@ namespace marv
 			              "(pages held by live chunks are not freed to avoid use-after-free)",
 			              liveAllocs, leakedBytes);
 		}
+		details::rawDelete(m_tracker);
+		m_tracker = nullptr;
 	}
 
 	Pool::Bucket* Pool::findBucket(size_t size) const
@@ -127,7 +136,7 @@ namespace marv
 			idx = m_minBucketIdx;
 		if (idx >= m_buckets.size())
 			return nullptr; // larger than the biggest class — passthrough
-		return m_buckets[idx].get();
+		return m_buckets[idx];
 	}
 
 	void Pool::addReserved(size_t bytes)

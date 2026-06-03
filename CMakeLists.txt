@@ -56,6 +56,7 @@ add_library(${PROJECT_NAME} STATIC
 	include/marv/details/chunk.h
 	include/marv/details/freelist.h
 	include/marv/details/log.h
+	include/marv/details/raw_allocator.h
 	include/marv/details/tracking.h
 
 	# Source
@@ -108,6 +109,17 @@ if(NOT MARV_TRACK_LEVEL STREQUAL "")
 	target_compile_definitions(${PROJECT_NAME} PUBLIC MARV_TRACK_LEVEL=${MARV_TRACK_LEVEL})
 endif()
 
+# Opt-in global new/delete override. A separate OBJECT library so that linking
+# it pulls every override symbol straight into the consumer (a static archive
+# might not be searched for operator new). NOT part of the marv library — link
+# marv::global_new to install it process-wide. SINGLE-DSO / single-binary only;
+# point marv::defaultPool() at the desired pool via setDefaultPool() at startup.
+add_library(marv_global_new OBJECT src/global_new.cpp)
+target_link_libraries(marv_global_new PUBLIC ${PROJECT_NAME})
+target_compile_features(marv_global_new PUBLIC cxx_std_17)
+marv_set_warnings(marv_global_new)
+add_library(marv::global_new ALIAS marv_global_new)
+
 # Testing Target
 if(MARV_BUILD_TESTING)
 	enable_testing()
@@ -123,6 +135,14 @@ if(MARV_BUILD_TESTING)
 	target_link_libraries(test-${PROJECT_NAME} ${PROJECT_NAME} Catch2::Catch2WithMain)
 	marv_set_warnings(test-${PROJECT_NAME})
 	catch_discover_tests(test-${PROJECT_NAME} TEST_PREFIX "(${PROJECT_NAME}) ")
+
+	# The global new/delete override governs the whole process, so it gets its
+	# own standalone executable (linking the marv::global_new object library)
+	# rather than being mixed into the Catch2 suite.
+	add_executable(test-${PROJECT_NAME}-globalnew test/global_new_main.cpp)
+	target_link_libraries(test-${PROJECT_NAME}-globalnew PRIVATE marv::global_new)
+	marv_set_warnings(test-${PROJECT_NAME}-globalnew)
+	add_test(NAME globalnew COMMAND test-${PROJECT_NAME}-globalnew)
 endif()
 
 # Benchmark Target
