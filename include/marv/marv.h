@@ -21,6 +21,7 @@
 #include "marv/buffer.h"
 #include "marv/config.h"
 #include "marv/details/log.h"
+#include "marv/facade.h"
 #include "marv/pool.h"
 #include "marv/source_location.h"
 #include "marv/version.h"

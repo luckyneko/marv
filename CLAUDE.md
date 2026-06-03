@@ -118,7 +118,10 @@ is DSO-agnostic and routes to an explicit instance). Container aliases
 (`marv::Vector<T>`, …) wire STL containers through marv. Defaults to
 `defaultPool()` when constructed without an explicit pool.
 
-### Facade — declared in `pool.h`, implemented in `src/marv.cpp`
+### Facade — declared in `facade.h`, implemented in `src/marv.cpp`
+Kept out of `pool.h` (which stays purely the `Pool` class) so a class header
+carries no global; `allocator.h` includes `facade.h` for its default-pool
+fallback and `marv.h` re-exports it.
 `marv::defaultPool()` returns a settable process-global `Pool*` (`setDefaultPool`
 swaps it; the built-in default is lazily created and **immortal** — constructed
 once in static storage and never destroyed, so it stays valid through static
@@ -247,7 +250,7 @@ Pages (Settings → Pages → Source = "GitHub Actions") is a one-time repo sett
 include/marv/        public — installed
   marv.h             umbrella (pulls in the whole public surface)
   config.h  version.h.in  source_location.h
-  align.h  block.h  buffer.h  arena.h  pool.h  allocator.h
+  align.h  block.h  buffer.h  arena.h  pool.h  allocator.h  facade.h
   details/           bits.h  chunk.h  freelist.h  log.h  raw_allocator.h  tracking.h
 src/                 out-of-line definitions: pool.cpp, tracking.cpp, log.cpp,
                      marv.cpp (facade: defaultPool/alloc/dealloc/realloc)

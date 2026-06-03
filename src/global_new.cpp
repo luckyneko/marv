@@ -24,7 +24,7 @@
  *  new_handler retry loop is not implemented (a prototype simplification).
  */
 
-#include "marv/pool.h"
+#include "marv/facade.h" // defaultPool() (brings in pool.h)
 
 #include <cstddef>
 #include <new>

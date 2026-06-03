@@ -49,6 +49,7 @@ add_library(${PROJECT_NAME} STATIC
 	include/marv/block.h
 	include/marv/buffer.h
 	include/marv/config.h
+	include/marv/facade.h
 	include/marv/marv.h
 	include/marv/pool.h
 	include/marv/source_location.h

@@ -5,7 +5,7 @@
 
 #pragma once
 
-#include "marv/pool.h"
+#include "marv/facade.h" // Pool (via pool.h) + defaultPool() for the null-pool fallback
 #include <cstddef>
 #include <deque>
 #include <list>
