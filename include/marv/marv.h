@@ -19,4 +19,6 @@
 #include "marv/block.h"
 #include "marv/buffer.h"
 #include "marv/config.h"
+#include "marv/details/log.h"
+#include "marv/pool.h"
 #include "marv/version.h"

@@ -48,11 +48,15 @@ add_library(${PROJECT_NAME} STATIC
 	include/marv/buffer.h
 	include/marv/config.h
 	include/marv/marv.h
+	include/marv/pool.h
 	include/marv/details/bits.h
 	include/marv/details/chunk.h
 	include/marv/details/freelist.h
+	include/marv/details/log.h
 
 	# Source
+	src/log.cpp
+	src/pool.cpp
 	src/marv.cpp
 )
 
@@ -100,6 +104,7 @@ if(MARV_BUILD_TESTING)
 		test/foundations.cpp
 		test/chunk.cpp
 		test/arena.cpp
+		test/pool.cpp
 	)
 	target_link_libraries(test-${PROJECT_NAME} ${PROJECT_NAME} Catch2::Catch2WithMain)
 	marv_set_warnings(test-${PROJECT_NAME})
