@@ -146,14 +146,18 @@ if(MARV_BUILD_DOCS)
 endif()
 
 # Examples — one executable per stem in MARV_EXAMPLES, named example-<stem>.
-# Populated as the allocators land; empty for now.
+# Each is self-validating (returns non-zero on a failed check), so they double
+# as smoke tests when MARV_BUILD_TESTING is also on.
 if(MARV_BUILD_EXAMPLES)
-	set(MARV_EXAMPLES)
+	set(MARV_EXAMPLES pool arena containers)
 	foreach(example IN LISTS MARV_EXAMPLES)
 		add_executable(example-${example} examples/${example}.cpp)
 		target_link_libraries(example-${example} PRIVATE ${PROJECT_NAME})
 		target_compile_features(example-${example} PRIVATE cxx_std_17)
 		marv_set_warnings(example-${example})
+		if(MARV_BUILD_TESTING)
+			add_test(NAME example.${example} COMMAND example-${example})
+		endif()
 	endforeach()
 endif()
 
