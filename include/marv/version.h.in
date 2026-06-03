@@ -1,0 +1,29 @@
+/*
+ *  Distributed under the MIT Software License
+ *  (See accompanying file LICENSE)
+ *
+ *  Auto-generated from include/marv/version.h.in by CMake's configure_file.
+ *  Do NOT edit the generated copy under <build>/include/marv/version.h —
+ *  edit the .in template alongside this file and reconfigure.
+ */
+
+#pragma once
+
+#define MARV_VERSION_MAJOR @PROJECT_VERSION_MAJOR@
+#define MARV_VERSION_MINOR @PROJECT_VERSION_MINOR@
+#define MARV_VERSION_PATCH @PROJECT_VERSION_PATCH@
+#define MARV_VERSION_STRING "@PROJECT_VERSION@"
+
+// Encoded as MAJOR*10000 + MINOR*100 + PATCH so consumers can compare
+// versions at preprocess time:  #if MARV_VERSION >= 10203 // 1.2.3
+#define MARV_VERSION (MARV_VERSION_MAJOR * 10000 + MARV_VERSION_MINOR * 100 + MARV_VERSION_PATCH)
+
+namespace marv
+{
+	// inline constexpr (C++17) — single definition across TUs, usable in
+	// constant expressions, no .cpp required.
+	inline constexpr int         version_major  = MARV_VERSION_MAJOR;
+	inline constexpr int         version_minor  = MARV_VERSION_MINOR;
+	inline constexpr int         version_patch  = MARV_VERSION_PATCH;
+	inline constexpr const char* version_string = MARV_VERSION_STRING;
+} // namespace marv

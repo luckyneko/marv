@@ -1,0 +1,46 @@
+# Doxyfile for marv — minimal config, defaults left untouched.
+# Run locally:   doxygen Doxyfile
+# Output:        build/docs/html/index.html
+#
+# Bump PROJECT_NUMBER alongside CMakeLists.txt's `project(... VERSION ...)`.
+
+PROJECT_NAME           = "marv"
+PROJECT_BRIEF          = "C++ memory allocation, recycling and verification library"
+PROJECT_NUMBER         = 0.1.0
+
+# Inputs — public headers + README as the landing page.
+INPUT                  = include README.md
+RECURSIVE              = YES
+USE_MDFILE_AS_MAINPAGE = README.md
+
+# Output goes into build/ so it's gitignored.
+OUTPUT_DIRECTORY       = build/docs
+
+# Extract everything (also items without /// comments).
+EXTRACT_ALL            = YES
+EXTRACT_STATIC         = YES
+EXTRACT_PRIVATE        = NO
+HIDE_UNDOCUMENTED_MEMBERS = NO
+
+# C++ niceties.
+BUILTIN_STL_SUPPORT    = YES
+JAVADOC_AUTOBRIEF      = YES
+ENABLE_PREPROCESSING   = YES
+MACRO_EXPANSION        = YES
+EXPAND_ONLY_PREDEF     = NO
+INCLUDE_PATH           = include
+
+# Output format — HTML only.
+GENERATE_HTML          = YES
+GENERATE_LATEX         = NO
+
+# Cross-linked source browser.
+SOURCE_BROWSER         = YES
+INLINE_SOURCES         = NO
+REFERENCED_BY_RELATION = YES
+REFERENCES_RELATION    = YES
+
+# Keep the build quiet; CI surfaces errors via exit code.
+QUIET                  = YES
+WARN_IF_UNDOCUMENTED   = NO
+WARN_AS_ERROR          = NO

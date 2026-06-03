@@ -1,0 +1,9 @@
+.cache/
+.claude/
+.vscode/
+build*
+thirdparty/
+.DS_Store
+
+# Local-only working copies (not part of the project)
+reference/

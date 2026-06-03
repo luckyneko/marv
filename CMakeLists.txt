@@ -1,0 +1,173 @@
+cmake_minimum_required(VERSION 3.15...3.28)
+
+# disable testsuite if bundled
+if(NOT DEFINED PROJECT_NAME)
+	set(NOT_SUBPROJECT ON)
+endif()
+
+# Disable building in SRC
+if(CMAKE_BINARY_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+	message(FATAL_ERROR "Building in-source is not supported! Create a build dir and remove ${CMAKE_SOURCE_DIR}/CMakeCache.txt")
+endif()
+
+# Default build release
+if(NOT CMAKE_BUILD_TYPE)
+	set(CMAKE_BUILD_TYPE "Release" CACHE STRING "Choose Release or Debug" FORCE)
+endif()
+
+project(marv LANGUAGES CXX VERSION 0.1.0)
+
+list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_LIST_DIR}/cmake")
+
+include(GNUInstallDirs)
+include(marv_warnings)
+
+# Options
+option(MARV_BUILD_TESTING "Build UnitTesting project" ${NOT_SUBPROJECT})
+option(MARV_BUILD_BENCHMARK "Build Benchmark project" ${NOT_SUBPROJECT})
+option(MARV_BUILD_EXAMPLES "Build example programs" ${NOT_SUBPROJECT})
+option(MARV_BUILD_DOCS "Build API documentation (requires doxygen)" OFF)
+option(MARV_INSTALL "Generate install/export rules for marv" ${NOT_SUBPROJECT})
+set(MARV_SANITIZE "OFF" CACHE STRING "Sanitizers: OFF, ON (=address,undefined), or an explicit -fsanitize list (Clang/GCC only)")
+
+# Load Catch2
+if(MARV_BUILD_TESTING OR MARV_BUILD_BENCHMARK)
+	include(addcatch2)
+endif()
+
+# Static Library Target
+find_package(Threads REQUIRED)
+add_library(${PROJECT_NAME} STATIC
+	# Headers
+	include/marv/config.h
+	include/marv/marv.h
+
+	# Source
+	src/marv.cpp
+)
+
+# Generate <marv/version.h> from the project version declared above. Lives in
+# the build tree so it's regenerated when the version changes without dirtying
+# the source tree.
+configure_file(
+	${CMAKE_CURRENT_SOURCE_DIR}/include/marv/version.h.in
+	${CMAKE_CURRENT_BINARY_DIR}/include/marv/version.h
+	@ONLY
+)
+
+target_include_directories(${PROJECT_NAME} PUBLIC
+	$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+	$<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}/include>
+	$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+)
+target_link_libraries(${PROJECT_NAME} PUBLIC Threads::Threads)
+target_compile_features(${PROJECT_NAME} PUBLIC cxx_std_17)
+
+# Namespaced alias so consumers can always write marv::marv regardless of
+# whether they got the target via add_subdirectory or find_package.
+add_library(marv::marv ALIAS ${PROJECT_NAME})
+
+marv_set_warnings(${PROJECT_NAME})
+
+# Sanitizers (Clang/GCC). Applied PUBLIC so the whole in-tree graph
+# (tests/benchmarks) is instrumented to match.
+if(NOT MARV_SANITIZE STREQUAL "OFF" AND NOT MSVC)
+	if(MARV_SANITIZE STREQUAL "ON")
+		set(MARV_SANITIZE_LIST "address,undefined")
+	else()
+		set(MARV_SANITIZE_LIST "${MARV_SANITIZE}")
+	endif()
+	message(STATUS "marv sanitizers: ${MARV_SANITIZE_LIST}")
+	target_compile_options(${PROJECT_NAME} PUBLIC -fsanitize=${MARV_SANITIZE_LIST} -fno-omit-frame-pointer)
+	target_link_options(${PROJECT_NAME} PUBLIC -fsanitize=${MARV_SANITIZE_LIST})
+endif()
+
+# Testing Target
+if(MARV_BUILD_TESTING)
+	enable_testing()
+	add_executable(test-${PROJECT_NAME}
+		test/marv.cpp
+	)
+	target_link_libraries(test-${PROJECT_NAME} ${PROJECT_NAME} Catch2::Catch2WithMain)
+	marv_set_warnings(test-${PROJECT_NAME})
+	catch_discover_tests(test-${PROJECT_NAME} TEST_PREFIX "(${PROJECT_NAME}) ")
+endif()
+
+# Benchmark Target
+if(MARV_BUILD_BENCHMARK)
+	add_executable(bench-${PROJECT_NAME}
+		bench/main.cpp
+	)
+	target_link_libraries(bench-${PROJECT_NAME} ${PROJECT_NAME} Catch2::Catch2WithMain)
+	marv_set_warnings(bench-${PROJECT_NAME})
+endif()
+
+# Docs — shells out to doxygen on the repo-root Doxyfile.
+# Build with: cmake --build build --target docs
+if(MARV_BUILD_DOCS)
+	find_package(Doxygen REQUIRED)
+	add_custom_target(docs
+		COMMAND ${DOXYGEN_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/Doxyfile
+		WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+		COMMENT "Generating API documentation (output in build/docs/html)"
+		VERBATIM)
+endif()
+
+# Examples — one executable per stem in MARV_EXAMPLES, named example-<stem>.
+# Populated as the allocators land; empty for now.
+if(MARV_BUILD_EXAMPLES)
+	set(MARV_EXAMPLES)
+	foreach(example IN LISTS MARV_EXAMPLES)
+		add_executable(example-${example} examples/${example}.cpp)
+		target_link_libraries(example-${example} PRIVATE ${PROJECT_NAME})
+		target_compile_features(example-${example} PRIVATE cxx_std_17)
+		marv_set_warnings(example-${example})
+	endforeach()
+endif()
+
+# Install / Export
+if(MARV_INSTALL)
+	include(CMakePackageConfigHelpers)
+
+	install(TARGETS ${PROJECT_NAME}
+		EXPORT marvTargets
+		ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+		LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+		RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+	)
+
+	install(DIRECTORY include/
+		DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
+		PATTERN "*.in" EXCLUDE
+	)
+
+	# Generated version header lives in the build tree — install it explicitly
+	# so downstream find_package(marv) consumers can include it.
+	install(FILES ${CMAKE_CURRENT_BINARY_DIR}/include/marv/version.h
+		DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/marv
+	)
+
+	install(EXPORT marvTargets
+		FILE marvTargets.cmake
+		NAMESPACE marv::
+		DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/marv
+	)
+
+	configure_package_config_file(
+		${CMAKE_CURRENT_SOURCE_DIR}/cmake/marv-config.cmake.in
+		${CMAKE_CURRENT_BINARY_DIR}/marv-config.cmake
+		INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/marv
+	)
+
+	write_basic_package_version_file(
+		${CMAKE_CURRENT_BINARY_DIR}/marv-config-version.cmake
+		VERSION ${PROJECT_VERSION}
+		COMPATIBILITY SameMajorVersion
+	)
+
+	install(FILES
+		${CMAKE_CURRENT_BINARY_DIR}/marv-config.cmake
+		${CMAKE_CURRENT_BINARY_DIR}/marv-config-version.cmake
+		DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/marv
+	)
+endif()
