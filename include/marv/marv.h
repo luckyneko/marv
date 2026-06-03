@@ -15,6 +15,7 @@
 // milestone backlog.
 
 #include "marv/align.h"
+#include "marv/arena.h"
 #include "marv/block.h"
 #include "marv/buffer.h"
 #include "marv/config.h"
