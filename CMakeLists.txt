@@ -43,6 +43,7 @@ find_package(Threads REQUIRED)
 add_library(${PROJECT_NAME} STATIC
 	# Headers
 	include/marv/align.h
+	include/marv/allocator.h
 	include/marv/arena.h
 	include/marv/block.h
 	include/marv/buffer.h
@@ -105,6 +106,7 @@ if(MARV_BUILD_TESTING)
 		test/chunk.cpp
 		test/arena.cpp
 		test/pool.cpp
+		test/allocator.cpp
 	)
 	target_link_libraries(test-${PROJECT_NAME} ${PROJECT_NAME} Catch2::Catch2WithMain)
 	marv_set_warnings(test-${PROJECT_NAME})
