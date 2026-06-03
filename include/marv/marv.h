@@ -14,5 +14,8 @@
 // marv::details. See CLAUDE.md for the architecture and WORK.md for the
 // milestone backlog.
 
+#include "marv/align.h"
+#include "marv/block.h"
+#include "marv/buffer.h"
 #include "marv/config.h"
 #include "marv/version.h"

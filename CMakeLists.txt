@@ -17,6 +17,9 @@ endif()
 
 project(marv LANGUAGES CXX VERSION 0.1.0)
 
+# Emit compile_commands.json for clangd / editor tooling.
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_LIST_DIR}/cmake")
 
 include(GNUInstallDirs)
@@ -39,8 +42,12 @@ endif()
 find_package(Threads REQUIRED)
 add_library(${PROJECT_NAME} STATIC
 	# Headers
+	include/marv/align.h
+	include/marv/block.h
+	include/marv/buffer.h
 	include/marv/config.h
 	include/marv/marv.h
+	include/marv/details/bits.h
 
 	# Source
 	src/marv.cpp
@@ -87,6 +94,7 @@ if(MARV_BUILD_TESTING)
 	enable_testing()
 	add_executable(test-${PROJECT_NAME}
 		test/marv.cpp
+		test/foundations.cpp
 	)
 	target_link_libraries(test-${PROJECT_NAME} ${PROJECT_NAME} Catch2::Catch2WithMain)
 	marv_set_warnings(test-${PROJECT_NAME})
