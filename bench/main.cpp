@@ -31,8 +31,9 @@ TEST_CASE("Pool vs malloc: single-size alloc/free churn", "[pool][bench]")
 	BENCHMARK("malloc      256B alloc+free")
 	{
 		void* p = std::malloc(256);
+		auto addr = reinterpret_cast<uintptr_t>(p);
 		std::free(p);
-		return p;
+		return addr;
 	};
 }
 
@@ -55,9 +56,10 @@ TEST_CASE("Pool vs malloc: batched alloc then free", "[pool][bench]")
 	{
 		for (int i = 0; i < N; ++i)
 			ptrs[static_cast<size_t>(i)] = std::malloc(128);
+		auto addr = reinterpret_cast<uintptr_t>(ptrs[0]);
 		for (int i = 0; i < N; ++i)
 			std::free(ptrs[static_cast<size_t>(i)]);
-		return ptrs[0];
+		return addr;
 	};
 }
 
@@ -81,9 +83,10 @@ TEST_CASE("Pool vs malloc: mixed sizes", "[pool][bench]")
 	{
 		for (int i = 0; i < N; ++i)
 			ptrs[static_cast<size_t>(i)] = std::malloc(sizeOf(i));
+		auto addr = reinterpret_cast<uintptr_t>(ptrs[0]);
 		for (int i = 0; i < N; ++i)
 			std::free(ptrs[static_cast<size_t>(i)]);
-		return ptrs[0];
+		return addr;
 	};
 }
 
